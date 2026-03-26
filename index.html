@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Doğruluk mu Cesaret mi?</title>
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+  <style>
+    body { margin:0; font-family: 'Segoe UI', sans-serif; background: #1a1a2e; color: #fff; text-align:center; overflow:hidden; }
+    #room { position:absolute; top:10px; right:10px; background:rgba(0,0,0,0.7); padding:10px 15px; border-radius:10px; font-size:14px; }
+    .container { height:100vh; display:flex; flex-direction:column; justify-content:center; align-items:center; }
+    #table { width:420px; height:420px; background: radial-gradient(circle, #2e2e4e 0%, #16213e 100%); border-radius:50%; border:20px solid #0f3460; box-shadow: 0 0 60px rgba(0,255,100,0.4); position:relative; }
+    #bottle { position:absolute; top:50%; left:50%; width:40px; height:180px; background: linear-gradient(#00ff88, #00cc66); border-radius:50% 50% 10% 10%; transform-origin: bottom center; transition: transform 4.5s cubic-bezier(0.25,0.1,0.25,1); cursor:pointer; box-shadow: 0 10px 30px rgba(0,0,0,0.7); }
+    #bottle::after { content:''; position:absolute; top:-25px; left:50%; transform:translateX(-50%); width:0; height:0; border-left:22px solid transparent; border-right:22px solid transparent; border-bottom:45px solid #00ff88; }
+    .player-list { margin:20px; display:flex; flex-wrap:wrap; gap:12px; justify-content:center; }
+    .player { background:#0f3460; padding:10px 18px; border-radius:25px; font-size:16px; }
+    button { margin:10px; padding:14px 28px; font-size:18px; background:#00ff88; color:#000; border:none; border-radius:30px; cursor:pointer; font-weight:bold; }
+    button:hover { background:#00cc66; }
+    #wheel { position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); width:320px; height:320px; border-radius:50%; background: conic-gradient(#ff3366 0% 16.66%, #33cc66 16.66% 33.33%, #ffaa00 33.33% 50%, #3388ff 50% 66.66%, #cc33ff 66.66% 83.33%, #ffdd33 83.33% 100%); display:none; box-shadow:0 0 50px rgba(255,255,255,0.7); }
+    #wheel::after { content:'?'; position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); font-size:60px; color:#000; font-weight:bold; }
+    #result { margin-top:30px; font-size:26px; min-height:120px; padding:25px; background:rgba(0,0,0,0.6); border-radius:20px; max-width:700px; line-height:1.4; }
+  </style>
+</head>
+<body>
+  <div id="room"></div>
+  <div class="container">
+    <h1>🍾 Doğruluk mu Cesaret mi?</h1>
+    
+    <div id="setup">
+      <button onclick="createRoom()">Oda Oluştur (Yönetici)</button>
+      <button onclick="joinRoomPrompt()">Odaya Katıl</button>
+    </div>
+
+    <div id="game" style="display:none;">
+      <div id="table">
+        <div id="bottle" onclick="spinBottle()"></div>
+      </div>
+      <div class="player-list" id="players"></div>
+      
+      <div id="wheel"></div>
+      
+      <div id="result"></div>
+      
+      <button onclick="nextRound()">Yeni Tur</button>
+    </div>
+  </div>
+
+  <script>
+    const firebaseConfig = {
+      // BURAYA KENDİ FIREBASE CONFIG'İNİ YAPIŞTIR
+      apiKey: "AIzaSyDUMMY",
+      authDomain: "your-project.firebaseapp.com",
+      databaseURL: "https://your-project-default-rtdb.firebaseio.com",
+      projectId: "your-project",
+      storageBucket: "your-project.appspot.com",
+      messagingSenderId: "123456789",
+      appId: "1:123456789:web:abcdef123456"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let roomId = null;
+    let isHost = false;
+    let myNick = "";
+    let currentPlayers = [];
+
+    function generateRoomId() {
+      return Math.random().toString(36).substring(2, 8).toUpperCase();
+    }
+
+    function createRoom() {
+      roomId = generateRoomId();
+      isHost = true;
+      myNick = prompt("Nick gir (Yönetici):", "Yönetici") || "Yönetici";
+      
+      db.ref('rooms/' + roomId).set({
+        host: myNick,
+        players: { host: {nick: myNick} },
+        bottleAngle: 0
+      });
+
+      document.getElementById('setup').style.display = 'none';
+      document.getElementById('game').style.display = 'block';
+      document.getElementById('room').innerHTML = `Oda: <b>${roomId}</b> <button onclick="copyInvite()">Davet Linki Kopyala</button>`;
+      listenRoom();
+    }
+
+    function joinRoomPrompt() {
+      roomId = prompt("Oda Kodunu Gir:").trim().toUpperCase();
+      if (!roomId) return;
+      
+      myNick = prompt("Nick gir:", "Oyuncu") || "Oyuncu";
+      
+      db.ref('rooms/' + roomId).once('value', snap => {
+        if (snap.exists()) {
+          db.ref('rooms/' + roomId + '/players').push({nick: myNick});
+          document.getElementById('setup').style.display = 'none';
+          document.getElementById('game').style.display = 'block';
+          document.getElementById('room').innerHTML = `Oda: <b>${roomId}</b>`;
+          isHost = false;
+          listenRoom();
+        } else {
+          alert("Oda bulunamadı! Kod doğru mu?");
+        }
+      });
+    }
+
+    function copyInvite() {
+      const link = `${window.location.origin}${window.location.pathname}?room=${roomId}`;
+      navigator.clipboard.writeText(link).then(() => alert("Davet linki kopyalandı!\n" + link));
+    }
+
+    function listenRoom() {
+      db.ref('rooms/' + roomId).on('value', snap => {
+        const data = snap.val();
+        if (!data) return;
+
+        currentPlayers = data.players ? Object.values(data.players) : [];
+        renderPlayers();
+
+        if (data.bottleAngle !== undefined) {
+          document.getElementById('bottle').style.transform = `rotate(${data.bottleAngle}deg)`;
+        }
+      });
+    }
+
+    function renderPlayers() {
+      const div = document.getElementById('players');
+      div.innerHTML = currentPlayers.map(p => `<div class="player">${p.nick}</div>`).join('');
+    }
+
+    function spinBottle() {
+      if (!isHost) {
+        alert("Sadece yönetici şişeyi çevirebilir!");
+        return;
+      }
+      if (currentPlayers.length < 2) {
+        alert("En az 2 oyuncu olmalı!");
+        return;
+      }
+
+      const randomAngle = Math.floor(Math.random() * 3600) + 1080; // en az 3 tam tur
+      db.ref('rooms/' + roomId).update({bottleAngle: randomAngle});
+
+      setTimeout(() => {
+        const degrees = randomAngle % 360;
+        const selectedIndex = Math.floor((360 - degrees) / (360 / currentPlayers.length)) % currentPlayers.length;
+        const selected = currentPlayers[selectedIndex];
+
+        document.getElementById('result').innerHTML = `🍾 Şişe <b>${selected.nick}</b> kişisini seçti!<br><br>Şimdi ona Doğruluk mu Cesaret mi sorun!`;
+        
+        // Çarkı göster
+        document.getElementById('wheel').style.display = 'block';
+      }, 4600);
+    }
+
+    function nextRound() {
+      document.getElementById('wheel').style.display = 'none';
+      document.getElementById('result').innerHTML = '';
+      // İsterseniz şişeyi sıfırlamak için:
+      // db.ref('rooms/' + roomId).update({bottleAngle: 0});
+    }
+
+    // URL ile direkt oda girişi
+    window.onload = () => {
+      const urlParams = new URLSearchParams(window.location.search);
+      const roomFromUrl = urlParams.get('room');
+      if (roomFromUrl) {
+        roomId = roomFromUrl.toUpperCase();
+        joinRoomPrompt();
+      }
+    };
+  </script>
+</body>
+</html>
